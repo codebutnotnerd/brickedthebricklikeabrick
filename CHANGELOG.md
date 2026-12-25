@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- The offline image builder now retries busy chroot mount teardown and permits lazy recursive detach only for temporary chroot mounts (`/dev`, `/sys`, `/proc`, and `/tmp`). Final target-root and recovery-root filesystem mounts are never lazily detached; remaining busy mounts keep the build failed. The EXIT trap uses the same checked cleanup path.
+- Added a mocked regression test covering normal retry, lazy fallback, and a persistently busy mount.
+
 ## v1.70 - 2026-12-11
 
 Fixed:

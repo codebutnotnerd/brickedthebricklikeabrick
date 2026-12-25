@@ -31,6 +31,9 @@ jobs:
             cgpt vboot-kernel-utils libarchive-tools e2fsprogs \
             util-linux gpg curl unzip xz-utils binutils ca-certificates
 
+      - name: Test chroot mount cleanup
+        run: bash tests/test-build-image-mount-cleanup.sh
+
       - name: Build flashable disk image
         env:
           IMAGE_SIZE_GIB: ${{ inputs.image_size_gib }}

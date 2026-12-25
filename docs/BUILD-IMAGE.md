@@ -192,6 +192,10 @@ The workflow runs `scripts/build-usb-image.sh` on an ARM64 Linux runner. It:
 
 The workflow does not flash the Chromebook. It creates an image artifact that you later write to a separate USB drive.
 
+### Chroot mount cleanup
+
+After package installation, the builder recursively unmounts the chroot's `/dev`, `/sys`, `/proc`, and `/tmp` mounts. If a package hook or short-lived process temporarily keeps one of those chroot mounts busy, the cleanup helper retries normal recursive unmounts and then uses a lazy recursive detach as a last resort for those temporary chroot mounts only. It verifies that the mount tree has disappeared from the build runner's mount namespace. The final target-root and recovery-root filesystem mounts are never lazily detached: if normal teardown still fails, the build remains failed and prints the remaining mount tree rather than compressing a filesystem that may still be in use.
+
 ## Verification limits
 
 The builder checks the recovery partition labels, Arch Linux ARM checksum and signature, GPT metadata, signed kernel, and kernel read-back. These checks do not prove that the image will boot on every CM1406. GitHub Actions cannot perform a real hardware boot test. Treat the first boot as experimental and keep a separate ChromeOS recovery option available if you later decide to recover the internal drive.

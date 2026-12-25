@@ -5,6 +5,8 @@ set -Eeuo pipefail
 # Run as root on native AArch64 Linux (the GitHub ubuntu-24.04-arm runner).
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Shared, testable mount teardown helper used by the builder and its EXIT trap.
+source "$REPO_ROOT/scripts/lib-mount-cleanup.sh"
 WORK_PARENT="${WORK_PARENT:-/var/tmp}"
 WORK=""
 OUT="${OUTPUT_DIR:-$REPO_ROOT/out}"
@@ -37,10 +39,34 @@ need() { command -v "$1" >/dev/null 2>&1 || fail "Missing build dependency: $1";
 cleanup() {
   local rc=$?
   set +e
-  if (( MOUNTED_TARGET )) && [[ -n "$TARGET_MOUNT" ]]; then umount -R "$TARGET_MOUNT" 2>/dev/null; fi
-  if [[ -n "$LOOP_IMAGE" ]]; then losetup -d "$LOOP_IMAGE" 2>/dev/null; fi
-  if (( MOUNTED_RECOVERY )) && [[ -n "$RECOVERY_MOUNT" ]]; then umount "$RECOVERY_MOUNT" 2>/dev/null; fi
-  if [[ -n "$LOOP_RECOVERY" ]]; then losetup -d "$LOOP_RECOVERY" 2>/dev/null; fi
+  if (( MOUNTED_TARGET )) && [[ -n "$TARGET_MOUNT" ]]; then
+    if umount_tree "$TARGET_MOUNT"; then
+      MOUNTED_TARGET=0
+    else
+      echo "[-] Could not unmount the target root filesystem during cleanup." >&2
+      (( rc != 0 )) || rc=1
+    fi
+  fi
+  if [[ -n "$LOOP_IMAGE" ]]; then
+    if ! losetup -d "$LOOP_IMAGE" 2>/dev/null; then
+      echo "[!] Could not detach image loop device: $LOOP_IMAGE" >&2
+      (( rc != 0 )) || rc=1
+    fi
+  fi
+  if (( MOUNTED_RECOVERY )) && [[ -n "$RECOVERY_MOUNT" ]]; then
+    if umount_tree "$RECOVERY_MOUNT"; then
+      MOUNTED_RECOVERY=0
+    else
+      echo "[-] Could not unmount the recovery root filesystem during cleanup." >&2
+      (( rc != 0 )) || rc=1
+    fi
+  fi
+  if [[ -n "$LOOP_RECOVERY" ]]; then
+    if ! losetup -d "$LOOP_RECOVERY" 2>/dev/null; then
+      echo "[!] Could not detach recovery loop device: $LOOP_RECOVERY" >&2
+      (( rc != 0 )) || rc=1
+    fi
+  fi
   if (( rc != 0 )); then
     echo "[-] Image build failed (exit $rc). Work files kept in ${WORK:-unknown} for inspection." >&2
   fi
@@ -54,7 +80,7 @@ trap 'echo "[-] Failed on line $LINENO: $BASH_COMMAND" >&2' ERR
 [[ "$IMAGE_SIZE_GIB" == 7 || "$IMAGE_SIZE_GIB" == 14 ]] || fail "IMAGE_SIZE_GIB must be 7 or 14."
 [[ "$KEYMAP" =~ ^[a-z0-9_+-]{2,20}$ ]] || fail "Invalid KEYMAP: $KEYMAP"
 
-for c in curl unzip cgpt futility losetup mount umount blkid mkfs.ext4 bsdtar \
+for c in curl unzip cgpt futility losetup mount umount findmnt blkid mkfs.ext4 bsdtar \
          gpg md5sum sha256sum xz chroot readelf awk sed find sort stat dd head cmp \
          readlink seq sleep grep tr date install cp chown chmod ln rmdir; do need "$c"; done
 
@@ -143,7 +169,7 @@ fi
 dd if="$RECOVERY_KERN" of="$WORK/stock-kernel.bin" bs=1M status=none
 
 # The recovery image is no longer needed; free its several GiB before building.
-umount "$RECOVERY_MOUNT"
+umount_tree "$RECOVERY_MOUNT"
 MOUNTED_RECOVERY=0
 losetup -d "$LOOP_RECOVERY"
 LOOP_RECOVERY=""
@@ -310,10 +336,10 @@ mount -t tmpfs tmpfs "$TARGET_MOUNT/tmp"
 chroot "$TARGET_MOUNT" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/bin HOME=/root TERM=dumb LANG=C \
   /bin/bash -euc 'pacman-key --init >/dev/null 2>&1; pacman-key --populate archlinuxarm >/dev/null 2>&1; pacman -Syu --noconfirm --noprogressbar --needed --ignore linux-aarch64,linux-aarch64-headers wpa_supplicant iw pciutils seatd cage foot foot-terminfo ttf-dejavu sudo nano'
 
-umount -R "$TARGET_MOUNT/dev"
-umount -R "$TARGET_MOUNT/sys"
-umount "$TARGET_MOUNT/proc"
-umount "$TARGET_MOUNT/tmp"
+umount_tree "$TARGET_MOUNT/dev" yes
+umount_tree "$TARGET_MOUNT/sys" yes
+umount_tree "$TARGET_MOUNT/proc" yes
+umount_tree "$TARGET_MOUNT/tmp" yes
 for h in "${MASKED_HOOKS[@]}"; do rm -f "$TARGET_MOUNT/etc/pacman.d/hooks/$h.hook"; done
 rmdir "$TARGET_MOUNT/etc/pacman.d/hooks" 2>/dev/null || true
 rm -f "$TARGET_MOUNT/etc/resolv.conf"
@@ -337,7 +363,7 @@ rm -f "$TARGET_MOUNT/etc/systemd/system/multi-user.target.wants/sshd.service"
 WANTS="$TARGET_MOUNT/etc/systemd/system/multi-user.target.wants"
 mkdir -p "$WANTS" "$TARGET_MOUNT/etc/systemd/system/timers.target.wants"
 enable_unit() {
-  local unit="$1" dir="$2" link="${3:-$(basename "$1")}" 
+  local unit="$1" dir="$2" link="${3:-$(basename "$1")}"
   if [[ -f "$TARGET_MOUNT$unit" ]]; then
     ln -sfn "$unit" "$dir/$link"
   else
@@ -390,7 +416,7 @@ USB image size: ${IMAGE_SIZE_GIB} GiB
 EOF2
 
 sync
-umount "$TARGET_MOUNT"
+umount_tree "$TARGET_MOUNT"
 MOUNTED_TARGET=0
 losetup -d "$LOOP_IMAGE"
 LOOP_IMAGE=""
