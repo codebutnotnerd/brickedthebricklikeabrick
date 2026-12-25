@@ -1,0 +1,49 @@
+name: Build flashable CM1406 Arch Linux ARM image
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_size_gib:
+        description: "Image size (7 GiB fits most 8 GB sticks; 14 GiB fits most 16 GB sticks)"
+        required: true
+        type: choice
+        default: "14"
+        options:
+          - "7"
+          - "14"
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    # Native ARM64 is required to install packages in the Arch Linux ARM rootfs.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 150
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install image-building tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cgpt vboot-kernel-utils libarchive-tools e2fsprogs \
+            util-linux gpg curl unzip xz-utils binutils ca-certificates
+
+      - name: Build flashable disk image
+        env:
+          IMAGE_SIZE_GIB: ${{ inputs.image_size_gib }}
+          KEYMAP: fr
+        run: sudo --preserve-env=IMAGE_SIZE_GIB,KEYMAP bash scripts/build-usb-image.sh
+
+      - name: Upload the image
+        uses: actions/upload-artifact@v7
+        with:
+          name: cm1406-archlinuxarm-${{ inputs.image_size_gib }}GiB
+          path: |
+            out/*.img.xz
+            out/*.img.xz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
