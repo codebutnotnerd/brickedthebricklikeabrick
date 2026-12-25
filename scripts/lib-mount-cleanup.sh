@@ -46,3 +46,17 @@ umount_tree() {
   findmnt -R "$root" >&2 || true
   return 1
 }
+
+# Run a chroot command in private mount and PID namespaces. When its namespace
+# init exits, Linux terminates remaining children (including detached gpg-agent
+# processes started by pacman-key), releasing references to host-side bind mounts.
+run_isolated_chroot() {
+  local root="$1"
+  shift
+  [[ -d "$root/proc" ]] || {
+    echo "[-] Missing chroot proc mountpoint: $root/proc" >&2
+    return 1
+  }
+  unshare --mount --pid --fork --kill-child --mount-proc="$root/proc" -- \
+    chroot "$root" "$@"
+}

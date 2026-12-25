@@ -33,6 +33,8 @@ jobs:
 
       - name: Test chroot mount cleanup
         run: bash tests/test-build-image-mount-cleanup.sh
+      - name: Test isolated chroot process teardown
+        run: bash tests/test-build-image-isolated-chroot.sh
 
       - name: Build flashable disk image
         env:

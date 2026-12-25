@@ -81,7 +81,7 @@ trap 'echo "[-] Failed on line $LINENO: $BASH_COMMAND" >&2' ERR
 [[ "$KEYMAP" =~ ^[a-z0-9_+-]{2,20}$ ]] || fail "Invalid KEYMAP: $KEYMAP"
 
 for c in curl unzip cgpt futility losetup mount umount findmnt blkid mkfs.ext4 bsdtar \
-         gpg md5sum sha256sum xz chroot readelf awk sed find sort stat dd head cmp \
+         gpg md5sum sha256sum xz chroot unshare readelf awk sed find sort stat dd head cmp \
          readlink seq sleep grep tr date install cp chown chmod ln rmdir; do need "$c"; done
 
 KEYBLOCK=/usr/share/vboot/devkeys/kernel.keyblock
@@ -333,7 +333,7 @@ mount --rbind /dev "$TARGET_MOUNT/dev"
 mount --make-rslave "$TARGET_MOUNT/dev"
 mount -t tmpfs tmpfs "$TARGET_MOUNT/tmp"
 
-chroot "$TARGET_MOUNT" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/bin HOME=/root TERM=dumb LANG=C \
+run_isolated_chroot "$TARGET_MOUNT" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/bin HOME=/root TERM=dumb LANG=C \
   /bin/bash -euc 'pacman-key --init >/dev/null 2>&1; pacman-key --populate archlinuxarm >/dev/null 2>&1; pacman -Syu --noconfirm --noprogressbar --needed --ignore linux-aarch64,linux-aarch64-headers wpa_supplicant iw pciutils seatd cage foot foot-terminfo ttf-dejavu sudo nano'
 
 umount_tree "$TARGET_MOUNT/dev" yes
